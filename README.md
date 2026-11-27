@@ -75,8 +75,9 @@ hand and on a `repository_dispatch` (`hwtool-release`, `build-release`):
 New hwtool, Roxora Imager and Roxora releases are picked up by the hourly
 run, so nothing needs to be done here for them. To publish at once, run the
 workflow by hand (Actions, Publish, Run workflow). GitHub turns off
-scheduled workflows in a repository without activity for 60 days; a push or
-a manual run turns it on again.
+scheduled workflows in a repository without activity for 60 days; the
+Keepalive workflow prevents that (see
+[Keeping the schedule active](#keeping-the-schedule-active)).
 
 `workflow_dispatch` takes `build_ref`, a branch, tag or commit of the build
 repository whose release packages are built as well; such a run checks the
@@ -153,11 +154,41 @@ apt exits non-zero, which can stop scripts and unattended jobs that run
 (Actions, Publish, Run workflow, or `gh workflow run publish.yml -R
 roxora-os/apt`); once it is deployed, the next `apt update` on each system
 works again, nothing has to be done there. Things that stop the schedule:
-GitHub turns scheduled workflows off in a repository without a commit for
-60 days (the runs themselves do not count), Actions being turned off, or the
-`APT_SIGNING_KEY` secret going missing. Turn the workflow on again (Actions,
-Publish, Enable workflow) and run it. A user who cannot wait can skip the
-check for one update: `sudo apt -o Acquire::Check-Valid-Until=false update`.
+GitHub turning scheduled workflows off after 60 days without activity (the
+Keepalive workflow is there to prevent it, see below), Actions being turned
+off, or the `APT_SIGNING_KEY` secret going missing. Turn the workflow on
+again (Actions, Publish, Enable workflow, or `gh workflow enable publish.yml
+-R roxora-os/apt`) and run it. A user who cannot wait can skip the check
+for one update: `sudo apt -o Acquire::Check-Valid-Until=false update`.
+
+### Keeping the schedule active
+
+GitHub turns off the scheduled workflows of a public repository "when no
+repository activity has occurred in 60 days"
+([Disabling and enabling a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows),
+[Events that trigger workflows, schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
+The workflow runs themselves are not activity. The documentation does not
+say what is; a commit on the default branch is, and that is what this
+repository relies on. Turning a workflow on again through the REST API
+(`PUT /repos/{owner}/{repo}/actions/workflows/{id}/enable`, "sets the state
+of the workflow to active") is documented only for a workflow that is off,
+not as something that resets the 60 days of one that is on, so it is not
+used for this.
+
+`.github/workflows/keepalive.yml` runs on the first of every month (and by
+hand). If the newest commit on `main` is 20 days old or older, it makes an
+empty commit on `main` as `github-actions[bot]`, "Keep the publish schedule
+active", and pushes it with the workflow's `GITHUB_TOKEN` (`contents:
+write`). With monthly runs that leaves at most about 51 days between
+commits. A run by hand always commits. A push made with `GITHUB_TOKEN`
+starts no workflow run
+([Triggering a workflow from a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)),
+so the commit does not start Publish; the hourly run publishes as always. The Keepalive workflow is scheduled too, and its
+own commits keep it on as well.
+
+If Keepalive fails (for example `main` moved during its run, or branch
+protection on `main` rejects the push), run it again by hand. If both
+workflows were turned off anyway, turn both on again and run Publish.
 
 The key itself is valid until 2031-11-14; it has to be extended (and
 `roxora-archive-keyring` published again) before then.

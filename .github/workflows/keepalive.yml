@@ -1,0 +1,57 @@
+# Keeps the hourly schedule of publish.yml running (README.md, Keeping the
+# schedule active).
+#
+# GitHub turns off the scheduled workflows of a public repository when the
+# repository has had no activity for 60 days. The Release files are valid
+# for 10 days, so a schedule that is off means apt update fails on every
+# Roxora system ten days later. GitHub's documentation does not say what
+# counts as activity; a commit on the default branch does. So once a month
+# this workflow makes an empty commit on main, unless main already has a
+# commit from the last 20 days (then the next monthly run, at most 31 days
+# later, still comes before day 60). A run by hand always commits.
+#
+# The commit is pushed with the workflow's GITHUB_TOKEN, and a push made
+# with GITHUB_TOKEN starts no workflow run, so it does not start Publish
+# (the hourly schedule publishes anyway).
+name: Keepalive
+
+on:
+  schedule:
+    - cron: "41 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Commit on main if it has been quiet
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          last="$(git log -1 --format=%ct)"
+          age_days=$((($(date -u +%s) - last) / 86400))
+          echo "the last commit on main is ${age_days} days old: $(git log -1 --format='%h %s')"
+          if [[ "${EVENT}" == schedule ]] && ((age_days < 20)); then
+            echo "no commit needed"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty --quiet -m "Keep the publish schedule active" \
+            -m "An empty commit: GitHub turns off the scheduled workflows of a public repository after 60 days without activity (README.md, Keeping the schedule active)."
+          git push origin HEAD:main
+          git log -1 --format='pushed %H %s'
