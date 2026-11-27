@@ -119,12 +119,17 @@ jobs:
 
       - id: assemble
         name: Assemble and sign
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           pin_args=()
           while read -r p; do pin_args+=(--pin "${p}"); done < pins.txt
           python3 scripts/assemble.py --debs debs --out repo --live "${REPO_URL}" --cache live-cache "${pin_args[@]}" --sign | tee assemble.log
           grep -E '^changed=(true|false)$' assemble.log >> "$GITHUB_OUTPUT"
+          # The signed SHA256SUMS of the build repository's releases, the
+          # published ones kept unchanged (README.md, Signed checksums).
+          python3 scripts/checksums.py --out repo --live "${REPO_URL}" --sign
           # A repository of the keyring alone valid for 5 days, and one for
           # 1 second: never deployed, only for the check that both are
           # refused, which comes before anything looks at the packages.
@@ -181,6 +186,8 @@ jobs:
           gpg --batch --dearmor < keys/roxora-archive-keyring.asc > /tmp/roxora-archive-keyring.gpg
           cmp /tmp/roxora-archive-keyring.gpg /srv/repo/roxora-archive-keyring.gpg
           bash scripts/check-apt.sh file:/srv/repo /tmp/roxora-archive-keyring.gpg
+      - name: Check the signed checksums
+        run: bash scripts/check-checksums.sh /srv/repo /tmp/roxora-archive-keyring.gpg
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: negative
@@ -256,3 +263,17 @@ jobs:
             sleep 30
           done
           bash scripts/check-apt.sh "${REPO_URL}" /tmp/roxora-archive-keyring.gpg
+      - name: Check the published signed checksums
+        run: |
+          # The files the site serves are this run's, and they verify.
+          mkdir /tmp/served
+          while read -r tag; do
+            mkdir -p "/tmp/served/checksums/${tag}"
+            for f in SHA256SUMS SHA256SUMS.asc; do
+              curl -fsSL -o "/tmp/served/checksums/${tag}/${f}" "${REPO_URL}/checksums/${tag}/${f}"
+              cmp "/tmp/served/checksums/${tag}/${f}" "/tmp/deployed/checksums/${tag}/${f}"
+            done
+          done < /tmp/deployed/checksums/index.txt
+          curl -fsSL -o /tmp/served/checksums/index.txt "${REPO_URL}/checksums/index.txt"
+          cmp /tmp/served/checksums/index.txt /tmp/deployed/checksums/index.txt
+          bash scripts/check-checksums.sh /tmp/served /tmp/roxora-archive-keyring.gpg

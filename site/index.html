@@ -41,6 +41,21 @@ or as a binary keyring for <code>Signed-By</code>:
 The package <code>roxora-archive-keyring</code> installs it as
 <code>/usr/share/keyrings/roxora-archive-keyring.gpg</code>.</p>
 
+<h2>Signed checksums</h2>
+<p>For each Roxora release from 2026.11.5 on, the release's
+<code>SHA256SUMS</code> with a signature by the same key:
+<code>checksums/&lt;tag&gt;/SHA256SUMS</code> and
+<code>checksums/&lt;tag&gt;/SHA256SUMS.asc</code>
+(the tags: <a href="checksums/index.txt">checksums/index.txt</a>).
+To check downloaded images of a release, for example v2026.11.6:</p>
+<pre><code>curl -fsSLO https://roxora-os.github.io/apt/checksums/v2026.11.6/SHA256SUMS
+curl -fsSLO https://roxora-os.github.io/apt/checksums/v2026.11.6/SHA256SUMS.asc
+gpg --no-default-keyring --keyring /usr/share/keyrings/roxora-archive-keyring.gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS</code></pre>
+<p>On a system without the keyring, download
+<a href="roxora-archive-keyring.gpg">roxora-archive-keyring.gpg</a> and
+check its fingerprint first.</p>
+
 <p>Source and workflow: <a href="https://github.com/roxora-os/apt">roxora-os/apt</a>.</p>
 </body>
 </html>

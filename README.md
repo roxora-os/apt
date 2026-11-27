@@ -15,6 +15,7 @@ How a system uses it, and how a system from before the repository joins it:
     dists/<suite>/main/binary-arm64/Packages{,.gz,.xz}, by-hash/
     pool/main/r/<package>/<package>_<version>_<arch>.deb
     roxora-archive-keyring.asc, roxora-archive-keyring.gpg
+    checksums/index.txt, checksums/<tag>/SHA256SUMS, SHA256SUMS.asc
     index.html
 
 One suite per Ubuntu release, named after it: `noble` (24.04), `resolute`
@@ -39,6 +40,56 @@ earlier release builds nothing for that suite.
 What the release packages hold is described in the build repository's
 [architecture.md](https://github.com/roxora-os/build/blob/main/docs/architecture.md#roxoras-apt-repository).
 
+## Signed checksums of Roxora releases
+
+Each release of [roxora-os/build](https://github.com/roxora-os/build) has
+a `SHA256SUMS` file with the SHA-256 of every image and file of the
+release. This repository publishes a copy of it with a detached,
+ASCII-armored signature by the repository's key (see
+[Signing key](#signing-key)), so a download can be checked offline against
+the key a Roxora system already has (`roxora-archive-keyring`):
+
+    https://roxora-os.github.io/apt/checksums/<tag>/SHA256SUMS
+    https://roxora-os.github.io/apt/checksums/<tag>/SHA256SUMS.asc
+    https://roxora-os.github.io/apt/checksums/index.txt   (the tags, one per line)
+
+`SHA256SUMS` is the release's file byte for byte. Which releases: every
+release of the build repository that is not a draft or a pre-release,
+with a tag `vX.Y.Z` from `CHECKSUMS_MIN_VERSION` (`config/repo.conf`,
+2026.11.5) on, once its `SHA256SUMS` is uploaded. The releases before
+2026.11.5 (2026.11.3 and 2026.11.4; the earlier ones are pre-releases) are
+not signed.
+
+`scripts/checksums.py`, in the signing step of each run after
+`assemble.py`:
+
+- reads the releases from the GitHub API and downloads each new release's
+  `SHA256SUMS`. It must match the SHA-256 digest GitHub reports for the
+  release file (`digest: sha256:...`); a mismatch, or a file without a
+  digest, stops the run, so a changed download is never signed.
+- signs it with the same key and gpg home as the Release files, and checks
+  the new signature with the public key.
+- keeps what the live site publishes, as `assemble.py` keeps published
+  packages: each tag of the live `checksums/index.txt`, its `SHA256SUMS`
+  and `SHA256SUMS.asc` downloaded, the signature checked with
+  `keys/roxora-archive-keyring.asc`, and copied unchanged. A published
+  signature is never made again (a new signature of the same bytes would
+  verify the same, but it holds a new time, so the file would differ). A
+  tag stays published when its release is deleted later. If a release's
+  `SHA256SUMS` no longer matches the published copy, the run stops: a
+  published file never changes. Find out why the release file changed
+  before anything else; publishing stops until then (see Valid-Until below).
+
+`scripts/check-checksums.sh` checks the result in the `check` containers
+before the deploy, and the published files again in the `live`
+containers: every tag of `index.txt` has both files, each signature
+verifies with `gpgv` and, from Ubuntu 26.04 on, with Sequoia's `sqv`
+(the verifiers apt uses), and a copy of `SHA256SUMS` with one byte added
+is refused by both.
+
+How a user checks a download is in the build repository's
+[install.md](https://github.com/roxora-os/build/blob/main/docs/install.md).
+
 ## How a run works
 
 `.github/workflows/publish.yml` runs on every push to `main`, every hour, by
@@ -61,7 +112,9 @@ hand and on a `repository_dispatch` (`hwtool-release`, `build-release`):
    (InRelease and Release.gpg, SHA-512 digests).
 4. The secret key comes from the `APT_SIGNING_KEY` secret, is imported into
    a throwaway gpg home for that one step and checked to be the key of
-   `config/repo.conf`.
+   `config/repo.conf`. The same step signs the `SHA256SUMS` of the build
+   repository's releases (`scripts/checksums.py`, see
+   [Signed checksums](#signed-checksums-of-roxora-releases)).
 5. Before anything is deployed, clean `ubuntu:24.04`, `ubuntu:26.04` and
    `ubuntu:26.10` containers on arm64 use the result as a system does
    (`scripts/check-apt.sh`): `apt-get update` with every warning an error
