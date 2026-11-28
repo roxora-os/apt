@@ -83,9 +83,10 @@ not signed.
 `scripts/check-checksums.sh` checks the result in the `check` containers
 before the deploy, and the published files again in the `live`
 containers: every tag of `index.txt` has both files, each signature
-verifies with `gpgv` and, from Ubuntu 26.04 on, with Sequoia's `sqv`
-(the verifiers apt uses), and a copy of `SHA256SUMS` with one byte added
-is refused by both.
+verifies with each of `gpgv` and Sequoia's `sqv` that the container has
+(the `ubuntu:24.04` and `ubuntu:26.04` containers have `gpgv`,
+`ubuntu:26.10` has `sqv`), and a copy of `SHA256SUMS` with one byte added
+is refused.
 
 How a user checks a download is in the build repository's
 [install.md](https://github.com/roxora-os/build/blob/main/docs/install.md).

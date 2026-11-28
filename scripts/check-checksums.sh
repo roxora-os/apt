@@ -8,8 +8,9 @@
 #   scripts/check-checksums.sh <repository directory> <keyring.gpg>
 #
 # Every tag of checksums/index.txt has SHA256SUMS and SHA256SUMS.asc, and
-# the signature verifies with <keyring.gpg>: with gpgv, and with Sequoia's
-# sqv where it is installed (apt uses it from Ubuntu 26.04 on). A copy of
+# the signature verifies with <keyring.gpg>: with each of gpgv and Sequoia's
+# sqv that is installed (at least one; the check containers of Ubuntu 26.10
+# have only sqv, those of 24.04 and 26.04 only gpgv). A copy of
 # SHA256SUMS with one byte added must fail both. There is no other
 # directory under checksums/, and at least one tag.
 
@@ -35,11 +36,17 @@ present="$(find "${dir}/checksums" -mindepth 1 -maxdepth 1 -type d -printf '%f\n
 	exit 1
 }
 
-verifiers=(gpgv)
-if command -v sqv > /dev/null; then
-	verifiers+=(sqv)
-	sqv --version
-fi
+verifiers=()
+for v in gpgv sqv; do
+	if command -v "${v}" > /dev/null; then
+		verifiers+=("${v}")
+		"${v}" --version | sed -n 1p
+	fi
+done
+[[ ${#verifiers[@]} -gt 0 ]] || {
+	echo "check-checksums.sh: neither gpgv nor sqv is installed" >&2
+	exit 1
+}
 
 verify() { # <verifier> <signature> <file>
 	case "$1" in
